@@ -1,0 +1,42 @@
+{
+  "documents": [
+    {
+      "doc_id": "doc_rag",
+      "content": "Hybrid Search combines dense vector retrieval from Chroma with sparse BM25 keyword search from SQLite FTS5. Reciprocal Rank Fusion merges both ranked lists before a BGE Cross-Encoder reranker scores the top candidates to improve Recall@5 and MRR."
+    },
+    {
+      "doc_id": "doc_vllm",
+      "content": "vLLM uses PagedAttention to manage KV cache memory efficiently during GPU inference. Continuous batching and AWQ or FP8 quantisation reduce serving latency and increase throughput for OpenAI-compatible API endpoints."
+    },
+    {
+      "doc_id": "doc_lora",
+      "content": "LoRA freezes base model weights and injects trainable low-rank adapter matrices into attention projections. QLoRA integrates 4-bit NormalFloat quantisation via bitsandbytes with mixed precision bfloat16 training to reduce VRAM usage."
+    },
+    {
+      "doc_id": "doc_kg",
+      "content": "Neo4j stores source-backed knowledge graph triples where every relationship links back to a chunk_id and doc_id. Graph traversal supplies multi-hop entity context that reduces hallucination and enables automated citation checks."
+    }
+  ],
+  "queries": [
+    {
+      "query": "How does hybrid search combine Chroma and SQLite FTS5?",
+      "expected_doc_id": "doc_rag"
+    },
+    {
+      "query": "What memory optimization does vLLM use for KV cache?",
+      "expected_doc_id": "doc_vllm"
+    },
+    {
+      "query": "How does QLoRA reduce VRAM during fine-tuning?",
+      "expected_doc_id": "doc_lora"
+    },
+    {
+      "query": "How does Neo4j make knowledge graph triples source-backed?",
+      "expected_doc_id": "doc_kg"
+    },
+    {
+      "query": "Which reranker improves Recall@5 after RRF?",
+      "expected_doc_id": "doc_rag"
+    }
+  ]
+}

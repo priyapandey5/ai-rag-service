@@ -1,0 +1,10 @@
+fastapi
+uvicorn
+pydantic
+chromadb
+sentence-transformers
+torch
+openai
+neo4j
+networkx
+pytest
