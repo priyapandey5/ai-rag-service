@@ -3,6 +3,17 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from pydantic import BaseModel, Field
 
+from typing import Literal, Optional
+from fastapi import UploadFile, File, Form, HTTPException
+from app.ingestion.parser import parse_document_bytes
+from app.nlp.tasks import (
+    summarize_text,
+    extract_ner,
+    extract_facts,
+    summarize_meeting,
+    draft_response,
+)
+
 from app.retrieval.hybrid import HybridRetriever
 from app.graph.kg_store import SourceBackedKG
 from app.generation.llm_client import LLMClient
@@ -40,6 +51,12 @@ class QueryRequest(BaseModel):
     top_k: int = Field(default=5, ge=1, le=20)
     mode: str = Field(default="hybrid_rerank", pattern="^(vector|bm25|hybrid|hybrid_rerank)$")
     use_cache: bool = True
+
+class NLPTaskRequest(BaseModel):
+    task: Literal["summarize", "ner", "fact_extraction", "meeting_summary", "draft"]
+    text: str
+    max_sentences: int = 3
+    top_k: int = 3    
 
 def chunk_text(doc_id: str, text: str, chunk_size: int, overlap: int) -> list[dict]:
     words = text.split()
@@ -129,3 +146,63 @@ def query(req: QueryRequest):
     }
     cache.set(cache_key, result)
     return result
+
+@app.post("/ingest/file")
+async def ingest_file(
+    file: UploadFile = File(...),
+    doc_id: Optional[str] = Form(None),
+    ocr_lang: str = Form("eng+hin"),
+):
+    """Parse PDF, Image (OCR for English/Hindi), or TXT and ingest into RAG + KG."""
+    raw_bytes = await file.read()
+    try:
+        parsed = parse_document_bytes(file.filename or "uploaded.txt", raw_bytes, ocr_lang=ocr_lang)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Failed to parse file: {e}")
+
+    if not parsed["text"]:
+        raise HTTPException(status_code=400, detail="No text could be extracted from the uploaded file.")
+
+    final_doc_id = doc_id or (file.filename.rsplit(".", 1)[0] if file.filename else "uploaded_doc")
+
+    # Existing /ingest logic ko reuse kar rahe hain
+    ingest_req = IngestRequest(
+        documents=[{"doc_id": final_doc_id, "content": parsed["text"]}]
+    )
+    ingest_result = ingest(ingest_req)  # agar aapke function ka naam ingest_documents hai toh wahi likhein
+
+    return {
+        "file_metadata": {
+            "filename": parsed["filename"],
+            "language": parsed["language"],
+            "extraction_method": parsed["extraction_method"],
+            "char_count": parsed["char_count"],
+        },
+        "ingest_result": ingest_result,
+    }
+
+
+@app.post("/nlp/process")
+def process_nlp_task(req: NLPTaskRequest):
+    """Run summarisation, NER, fact extraction, meeting summaries, or RAG-grounded drafting."""
+    if req.task == "summarize":
+        return {"task": req.task, "result": summarize_text(req.text, max_sentences=req.max_sentences)}
+
+    if req.task == "ner":
+        return {"task": req.task, "entities": extract_ner(req.text)}
+
+    if req.task == "fact_extraction":
+        return {"task": req.task, "facts": extract_facts(req.text)}
+
+    if req.task == "meeting_summary":
+        return {"task": req.task, "result": summarize_meeting(req.text)}
+
+    if req.task == "draft":
+        # Retriever se grounded context nikaal kar draft banana
+        query_res = query(QueryRequest(query=req.text, top_k=req.top_k, mode="hybrid_rerank"))
+        sources = query_res.get("sources", []) if isinstance(query_res, dict) else []
+        return {
+            "task": req.task,
+            "draft": draft_response(req.text, sources),
+            "sources": sources,
+        }

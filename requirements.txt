@@ -8,3 +8,7 @@ openai
 neo4j
 networkx
 pytest
+pypdf
+pillow
+pytesseract
+python-multipart
